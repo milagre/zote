@@ -66,7 +66,10 @@ type structure struct {
 	primaryKey       []column
 	primaryKeyFields []string
 	primaryKeyTarget []interface{}
-	prevPrimaryKey   string // Used during processing
+
+	// loaded indexes, while one query's rows are read, the children each parent's list holds
+	// by primary key: parent address, then primary key, to position in the list.
+	loaded map[uintptr]map[string]int
 
 	relations       []string
 	toOneRelations  map[string]joinStructure

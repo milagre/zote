@@ -226,6 +226,30 @@ func RunFindTests(t *testing.T, setup SetupFunc) {
 
 	// Tests for relation-level Where and Sort
 
+	t.Run("FindUserWithTwoListsOfOneParent", func(t *testing.T) {
+		// User 1 has two auths. Including them under two relations at once joins each list
+		// against the other, and each must still hold every auth exactly once.
+		setup(t, func(ctx context.Context, r zorm.Repository) {
+			ctx = makeContext(ctx)
+
+			list := make([]*User, 0, 1)
+			err := zorm.Find(ctx, r, &list, zorm.FindOptions{
+				Where: zelem.Eq(zelem.Field("ID"), zelem.Value("1")),
+				Include: zorm.Include{
+					Relations: zorm.Relations{
+						"Auths":  zorm.Relation{},
+						"Logins": zorm.Relation{},
+					},
+				},
+			})
+			require.NoError(t, err)
+			require.Len(t, list, 1)
+
+			assert.Len(t, list[0].Auths, 2)
+			assert.Len(t, list[0].Logins, 2)
+		})
+	})
+
 	t.Run("FindUserFilteredRelation", func(t *testing.T) {
 		// Tests filtering a to-many relation using Where on the Relation.
 		// User 1 has auths: password, oauth2

@@ -635,19 +635,32 @@ func (plan selectQueryPlan) loadStructure(structure structure, offset int, v ref
 				f.Set(zreflect.MakeAddressableSliceOf(t.Type.Elem(), 0, 1))
 			}
 
-			var elem reflect.Value
-
 			newPrimaryKeyBytes, err := json.Marshal(rel.structure.primaryKeyTarget)
 			if err != nil {
 				return 0, fmt.Errorf("creating relation primary slug: %w", err)
 			}
 			newPrimaryKey := string(newPrimaryKeyBytes)
-			currentPrimaryKey := string(rel.structure.prevPrimaryKey)
-			if f.Len() == 0 || newPrimaryKey != currentPrimaryKey {
+
+			// Every list a parent includes is joined against its others, so a child comes back
+			// on as many rows as the others hold, and not always on consecutive ones. It is
+			// matched by primary key among the children already in this parent's list.
+			if rel.structure.loaded == nil {
+				rel.structure.loaded = map[uintptr]map[string]int{}
+			}
+			parent := v.Addr().Pointer()
+			loaded, ok := rel.structure.loaded[parent]
+			if !ok {
+				loaded = map[string]int{}
+				rel.structure.loaded[parent] = loaded
+			}
+
+			var elem reflect.Value
+			if i, ok := loaded[newPrimaryKey]; ok {
+				elem = f.Index(i)
+			} else {
 				elem = reflect.New(f.Type().Elem().Elem())
 				f.Set(reflect.Append(f, elem))
-			} else {
-				elem = f.Index(f.Len() - 1)
+				loaded[newPrimaryKey] = f.Len() - 1
 			}
 
 			offset, err = plan.loadStructure(rel.structure, offset, elem.Elem())
@@ -655,7 +668,6 @@ func (plan selectQueryPlan) loadStructure(structure structure, offset int, v ref
 				return 0, fmt.Errorf("loading relation %s data: %w", f, err)
 			}
 
-			rel.structure.prevPrimaryKey = newPrimaryKey
 			structure.toManyRelations[name] = rel
 		}
 

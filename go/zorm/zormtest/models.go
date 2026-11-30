@@ -27,6 +27,9 @@ type User struct {
 	Address   *UserAddress
 
 	Auths []*UserAuth
+	// Logins are the same auths as Auths under a second relation, so a find can include two
+	// lists of one parent at once.
+	Logins []*UserAuth
 
 	FirstName string
 }

@@ -148,6 +148,12 @@ var UserMapping = zormsql.Mapping{
 		},
 		{
 			Columns: map[string]string{
+				"id": "user_id",
+			},
+			Field: "Logins",
+		},
+		{
+			Columns: map[string]string{
 				"user_address_id": "id",
 			},
 			Field: "Address",
