@@ -12,6 +12,7 @@ import (
 
 	"github.com/milagre/zote/pulumi/cloud"
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/svc/objectstorage/internal/cloud/digitalocean"
 	"github.com/milagre/zote/pulumi/svc/objectstorage/internal/container"
 	"github.com/milagre/zote/pulumi/svc/objectstorage/internal/types"
@@ -28,7 +29,18 @@ type Args struct {
 
 	Config Config
 	Cloud  cloud.Cloud
+
+	// Optional. Setting enables access from the provided origins.
+	CORS *CORS
+
+	// Optional. Setting publishes a container store's S3 API at
+	// <name>.objectstorage.<namespace>.<domain> for each domain, through the cluster's tunnel,
+	// in a local environment whose cluster has one.
+	PublicDomains []string
+	Cluster       *infra.Cluster
 }
+
+type CORS = types.CORS
 
 type K8s struct {
 	ConfigMap pulumi.StringOutput
@@ -41,7 +53,7 @@ type Endpoint struct {
 	Port pulumi.StringOutput
 }
 
-// Addr returns host:port for S3 clients. Non-default ports (e.g. MinIO API on 9000) are otherwise omitted when only Host is set.
+// Addr returns host:port for S3 clients. Non-default ports (e.g. Silo's API on 9000) are otherwise omitted when only Host is set.
 func (e Endpoint) Addr() pulumi.StringOutput {
 	return pulumi.Sprintf("%s:%s", e.Host, e.Port)
 }
@@ -61,11 +73,15 @@ type ObjectStorage struct {
 
 	S3 Endpoint
 
+	// PublicURL is where a client outside the cluster reaches the S3 API, empty where nothing
+	// outside can.
+	PublicURL pulumi.StringOutput
+
 	Creds    Credentials
 	Insecure pulumi.BoolOutput
 
 	// Buckets maps each name from objectstorage buckets config to the provisioned
-	// bucket name in the backend (identity for MinIO; prefixed for Spaces).
+	// bucket name in the backend (identity for Silo; prefixed for Spaces).
 	Buckets map[string]string
 }
 
@@ -97,10 +113,12 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		cfg := args.Config.Container
 
 		r, e := container.Setup(ctx, comp, &container.Args{
-			Env:       args.Env,
-			Namespace: args.Namespace,
-			Name:      args.Name,
-			Config:    cfg,
+			Env:           args.Env,
+			Namespace:     args.Namespace,
+			Name:          args.Name,
+			Config:        cfg,
+			PublicDomains: args.PublicDomains,
+			Cluster:       args.Cluster,
 		})
 		res, err = r, e
 
@@ -113,6 +131,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 			Namespace: args.Namespace,
 			Name:      args.Name,
 			Config:    cfg,
+			CORS:      args.CORS,
 		})
 		res, err = r, e
 
@@ -130,9 +149,10 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 			Labels:    labels,
 		},
 		Data: pulumi.StringMap{
-			cfgPrefix + "_S3_URL":  res.S3.URL,
-			cfgPrefix + "_S3_HOST": res.S3.Host,
-			cfgPrefix + "_S3_PORT": res.S3.Port,
+			cfgPrefix + "_S3_URL":        res.S3.URL,
+			cfgPrefix + "_S3_HOST":       res.S3.Host,
+			cfgPrefix + "_S3_PORT":       res.S3.Port,
+			cfgPrefix + "_S3_PUBLIC_URL": res.PublicURL,
 		},
 	}, pulumi.Parent(comp), pulumi.DependsOn(res.Deps))
 	if err != nil {
@@ -158,6 +178,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 	out.K8s.ConfigMap = cm.Metadata.Name().Elem()
 	out.K8s.Secret = sec.Metadata.Name().Elem()
 	out.S3 = Endpoint(res.S3)
+	out.PublicURL = res.PublicURL
 	out.Creds = Credentials(res.Creds)
 	out.Insecure = res.Insecure
 	out.Deps = res.Deps
@@ -205,6 +226,12 @@ func (a *Args) validate() error {
 
 	if a.Config.Cloud != nil && a.Cloud.DigitalOcean == nil {
 		return fmt.Errorf("Cloud.DigitalOcean is required when config.cloud is set")
+	}
+
+	if a.CORS != nil {
+		if err := a.CORS.Validate(); err != nil {
+			return fmt.Errorf("cors: %w", err)
+		}
 	}
 
 	return nil

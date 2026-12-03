@@ -1,4 +1,4 @@
-// Package container provisions in-cluster MinIO (as Silo) and returns S3-compatible access details.
+// Package container provisions in-cluster Silo, deployed with the MinIO Helm chart, and returns S3-compatible access details.
 package container
 
 import (
@@ -7,12 +7,15 @@ import (
 	corev1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/core/v1"
 	helmv3 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/helm/v3"
 	metav1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/meta/v1"
+	networkingv1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/networking/v1"
 	"github.com/pulumi/pulumi-random/sdk/v4/go/random"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/internal/helm"
 	"github.com/milagre/zote/pulumi/svc/objectstorage/internal/types"
+	"github.com/milagre/zote/pulumi/util/annotations"
 	"github.com/milagre/zote/pulumi/util/profile"
 	"github.com/milagre/zote/pulumi/util/stringdata"
 )
@@ -23,7 +26,16 @@ type Args struct {
 	Name      string
 
 	Config *Config
+
+	// PublicDomains publishes the S3 API at <name>.objectstorage.<namespace>.<domain> for each,
+	// through the cluster's tunnel ingress class. It is published only in a local environment
+	// whose cluster has a tunnel; otherwise nothing is.
+	PublicDomains []string
+	Cluster       *infra.Cluster
 }
+
+// apiPort is the port Silo serves the S3 API on.
+const apiPort = 9000
 
 const (
 	defaultSize              = "20Gi"
@@ -71,6 +83,7 @@ func Setup(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*types.Result,
 	release := fmt.Sprintf("objectstorage-%s", a.Name)
 	authSecretName := release + "-auth"
 	host := fmt.Sprintf("%s.%s.svc.cluster.local", release, a.Namespace)
+	port := fmt.Sprintf("%d", apiPort)
 
 	pw, err := random.NewRandomPassword(ctx, a.Name+"-minio-password", &random.RandomPasswordArgs{
 		Length:          pulumi.Int(48),
@@ -126,7 +139,7 @@ func Setup(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*types.Result,
 	}
 
 	// Chart defaults are mode=distributed and replicas=16; in-cluster object storage
-	// for this stack is a single MinIO server (standalone, one StatefulSet replica).
+	// for this stack is a single Silo server (standalone, one StatefulSet replica).
 	// fullnameOverride makes Service/StatefulSet names match the Helm release name
 	// (no default "{release}-minio" suffix).
 	vals := map[string]any{
@@ -189,18 +202,107 @@ func Setup(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*types.Result,
 		return nil, fmt.Errorf("minio helm release: %w", err)
 	}
 
+	deps := []pulumi.Resource{sec, rel}
+	publicURL := pulumi.String("").ToStringOutput()
+
+	hosts := publicHosts(a.Name, a.Namespace, a.PublicDomains)
+	if className := tunnelIngressClassName(a.Cluster); a.Env.IsLocal() && className != nil && len(hosts) > 0 {
+		ing, err := registerTunnelIngress(ctx, parent, release, a.Namespace, *className, hosts, rel)
+		if err != nil {
+			return nil, err
+		}
+
+		deps = append(deps, ing)
+		publicURL = pulumi.String("https://" + hosts[0]).ToStringOutput()
+	}
+
 	return &types.Result{
 		S3: types.Endpoint{
-			URL:  pulumi.String(fmt.Sprintf("http://%s:9000", host)).ToStringOutput(),
+			URL:  pulumi.String(fmt.Sprintf("http://%s:%s", host, port)).ToStringOutput(),
 			Host: pulumi.String(host).ToStringOutput(),
-			Port: pulumi.String("9000").ToStringOutput(),
+			Port: pulumi.String(port).ToStringOutput(),
 		},
+		PublicURL: publicURL,
 		Creds: types.Credentials{
 			AccessKey: pulumi.String(rootUser).ToStringOutput(),
 			SecretKey: pw.Result,
 		},
 		Insecure: pulumi.Bool(true).ToBoolOutput(),
 		Buckets:  finalBuckets,
-		Deps:     []pulumi.Resource{sec, rel},
+		Deps:     deps,
 	}, nil
+}
+
+// registerTunnelIngress serves the S3 API at hosts through the tunnel, which terminates TLS.
+func registerTunnelIngress(
+	ctx *pulumi.Context,
+	parent pulumi.Resource,
+	release string,
+	namespace string,
+	className string,
+	hosts []string,
+	rel pulumi.Resource,
+) (*networkingv1.Ingress, error) {
+	rules := make(networkingv1.IngressRuleArray, 0, len(hosts))
+	for _, h := range hosts {
+		rules = append(rules, &networkingv1.IngressRuleArgs{
+			Host: pulumi.String(h),
+			Http: &networkingv1.HTTPIngressRuleValueArgs{
+				Paths: networkingv1.HTTPIngressPathArray{
+					&networkingv1.HTTPIngressPathArgs{
+						Path:     pulumi.String("/"),
+						PathType: pulumi.String("Prefix"),
+						Backend: &networkingv1.IngressBackendArgs{
+							Service: &networkingv1.IngressServiceBackendArgs{
+								Name: pulumi.String(release),
+								Port: &networkingv1.ServiceBackendPortArgs{
+									Number: pulumi.Int(apiPort),
+								},
+							},
+						},
+					},
+				},
+			},
+		})
+	}
+
+	name := release + "-tunnel"
+
+	ing, err := networkingv1.NewIngress(ctx, namespace+"-"+name, &networkingv1.IngressArgs{
+		Metadata: &metav1.ObjectMetaArgs{
+			Name:      pulumi.String(name),
+			Namespace: pulumi.String(namespace),
+			Annotations: pulumi.StringMap{
+				annotations.WaitForKey:        pulumi.String(annotations.WaitForValueImmediate),
+				"kubernetes.io/ingress.class": pulumi.String(className),
+			},
+		},
+		Spec: &networkingv1.IngressSpecArgs{
+			IngressClassName: pulumi.String(className),
+			Rules:            rules,
+		},
+	}, pulumi.Parent(parent), pulumi.DependsOn([]pulumi.Resource{rel}))
+	if err != nil {
+		return nil, fmt.Errorf("tunnel ingress: %w", err)
+	}
+
+	return ing, nil
+}
+
+// publicHosts are the hostnames the S3 API is published at, one per domain.
+func publicHosts(name, namespace string, domains []string) []string {
+	out := make([]string, 0, len(domains))
+	for _, d := range domains {
+		out = append(out, fmt.Sprintf("%s.objectstorage.%s.%s", name, namespace, d))
+	}
+
+	return out
+}
+
+func tunnelIngressClassName(cluster *infra.Cluster) *string {
+	if cluster == nil {
+		return nil
+	}
+
+	return cluster.TunnelIngressClassName
 }

@@ -21,6 +21,9 @@ type Args struct {
 	Name      string
 
 	Config *Config
+
+	// CORS, when set, is applied to every bucket.
+	CORS *types.CORS
 }
 
 func Setup(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*types.Result, error) {
@@ -85,6 +88,23 @@ func Setup(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*types.Result,
 			return nil, fmt.Errorf("spaces bucket %q: %w", b.Name, err)
 		}
 
+		if a.CORS != nil {
+			_, err := do.NewSpacesBucketCorsConfiguration(ctx, bucketName+"-cors", &do.SpacesBucketCorsConfigurationArgs{
+				Bucket: bucket.Name,
+				Region: region,
+				CorsRules: do.SpacesBucketCorsConfigurationCorsRuleArray{
+					&do.SpacesBucketCorsConfigurationCorsRuleArgs{
+						AllowedOrigins: pulumi.ToStringArray(a.CORS.Origins),
+						AllowedMethods: pulumi.ToStringArray(a.CORS.Methods),
+						MaxAgeSeconds:  maxAge(a.CORS.MaxAgeSeconds),
+					},
+				},
+			}, pulumi.Parent(parent), pulumi.DependsOn([]pulumi.Resource{bucket}))
+			if err != nil {
+				return nil, fmt.Errorf("spaces bucket %q cors: %w", b.Name, err)
+			}
+		}
+
 		buckets = append(buckets, bucket)
 		projectUrns = append(projectUrns, bucket.BucketUrn)
 		grants = append(grants, &do.SpacesKeyGrantArgs{Bucket: bucket.Name, Permission: pulumi.String("readwrite")})
@@ -114,7 +134,8 @@ func Setup(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*types.Result,
 			Host: endpointHost,
 			Port: pulumi.String("443").ToStringOutput(),
 		},
-		Creds: types.Credentials{AccessKey: key.AccessKey, SecretKey: key.SecretKey},
+		PublicURL: endpointURL,
+		Creds:     types.Credentials{AccessKey: key.AccessKey, SecretKey: key.SecretKey},
 		// Spaces is always TLS; not "insecure".
 		Insecure: pulumi.Bool(false).ToBoolOutput(),
 		Buckets:  finalBuckets,
@@ -126,4 +147,12 @@ func Setup(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*types.Result,
 			return deps
 		}(),
 	}, nil
+}
+
+func maxAge(seconds int) pulumi.IntPtrInput {
+	if seconds == 0 {
+		return nil
+	}
+
+	return pulumi.Int(seconds)
 }

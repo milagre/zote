@@ -6,7 +6,7 @@ import (
 	"github.com/milagre/zote/pulumi/util/profile"
 )
 
-// Config is YAML under objectstorage.container for in-cluster MinIO.
+// Config is YAML under objectstorage.container for in-cluster Silo.
 type Config struct {
 	Version string       `yaml:"version"`
 	Size    *string      `yaml:"size"`
