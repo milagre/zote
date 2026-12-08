@@ -3,8 +3,27 @@ package alloy
 import (
 	"testing"
 
+	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
+
 	"github.com/milagre/zote/pulumi/util/profile"
 )
+
+// Scrapes that enable clustering split their targets only between replicas that run in cluster
+// mode; without it, each replica scrapes every target.
+func TestChartValues_clustering(t *testing.T) {
+	t.Parallel()
+
+	values, err := chartValues(pulumi.String(""), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	alloyBlock, _ := values["alloy"].(pulumi.Map)
+	clustering, _ := alloyBlock["clustering"].(pulumi.Map)
+	if clustering["enabled"] != pulumi.Bool(true) {
+		t.Errorf("alloy.clustering: %#v", clustering)
+	}
+}
 
 func TestK8sResources_fromProfile(t *testing.T) {
 	t.Parallel()

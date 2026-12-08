@@ -13,6 +13,11 @@ func chartValues(river pulumi.StringInput, cfg Config) (pulumi.Map, error) {
 		"configMap": pulumi.Map{
 			"content": river,
 		},
+		// Cluster mode lets components that enable clustering split their targets between
+		// replicas; without it, every replica takes every target.
+		"clustering": pulumi.Map{
+			"enabled": pulumi.Bool(true),
+		},
 	}
 
 	if cfg.profileSet() {

@@ -244,6 +244,9 @@ func defaultAlloyRiver(lokiPush, mimirPush pulumi.StringOutput) pulumi.StringOut
 	}).(pulumi.StringOutput)
 }
 
+// defaultAlloyRiverTemplate runs on every Alloy replica, and each replica discovers every target in
+// the cluster. Every metrics scrape enables clustering, so the replicas split its targets and each
+// series is written once; pod logs are read from each replica's own node instead.
 const defaultAlloyRiverTemplate = `logging {
   level  = "info"
   format = "logfmt"
@@ -258,10 +261,18 @@ prometheus.remote_write "default" {
 // Prometheus Operator CRDs: PodMonitors + ServiceMonitors.
 prometheus.operator.podmonitors "default" {
   forward_to = [prometheus.remote_write.default.receiver]
+
+  clustering {
+    enabled = true
+  }
 }
 
 prometheus.operator.servicemonitors "default" {
   forward_to = [prometheus.remote_write.default.receiver]
+
+  clustering {
+    enabled = true
+  }
 }
 
 // Annotation-based scraping (covers ReplicaSets via pod template annotations):
@@ -358,6 +369,10 @@ prometheus.scrape "pods_annotations" {
   targets         = discovery.relabel.pods_scrape.output
   forward_to      = [prometheus.relabel.zote_metrics.receiver]
   scrape_interval = "%[2]s"
+
+  clustering {
+    enabled = true
+  }
 }
 
 prometheus.scrape "pods_annotations_honor_labels" {
@@ -365,6 +380,10 @@ prometheus.scrape "pods_annotations_honor_labels" {
   forward_to      = [prometheus.remote_write.default.receiver]
   honor_labels    = true
   scrape_interval = "%[2]s"
+
+  clustering {
+    enabled = true
+  }
 }
 
 // Pod logs (per-node): Grafana Alloy Helm sets HOSTNAME to the node name for field selectors.
