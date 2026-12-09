@@ -35,6 +35,8 @@ type Delivery interface {
 	// Postpone requeues the delivery to arrive again after delay without counting an attempt: for
 	// one that could not start yet, such as one waiting on a lock, rather than one that failed.
 	Postpone(context.Context, time.Duration) error
+	// PostponeWithData is Postpone with content in place of the delivery's body.
+	PostponeWithData(ctx context.Context, delay time.Duration, content []byte, contentType string) error
 
 	Fatal(context.Context) error
 
@@ -239,6 +241,15 @@ func (m *delivery) postponement(delay time.Duration) (requeueMessage, error) {
 	return msg, nil
 }
 
+// postponementWithData waits out delay with content in place of this delivery's body, without
+// counting an attempt.
+func (m *delivery) postponementWithData(delay time.Duration, content []byte, contentType string) requeueMessage {
+	msg := m.requeueData("retry", content, contentType, delay)
+	msg.keepsAttempt = true
+
+	return msg
+}
+
 func (m *delivery) Retry(ctx context.Context) error {
 	msg, err := m.requeueOwn("retry", 0)
 	if err != nil {
@@ -313,6 +324,20 @@ func (m *delivery) Postpone(ctx context.Context, delay time.Duration) error {
 
 	err = m.respond(func() error {
 		return m.requeue(ctx, msg)
+	})
+	if err != nil {
+		return fmt.Errorf("postponing message: %w", err)
+	}
+
+	zstats.FromContext(ctx).WithTag("delay", delay.String()).Count("delivery.postpone", 1)
+	zlog.FromContext(ctx).Infof("Message postponed for %s", delay)
+
+	return nil
+}
+
+func (m *delivery) PostponeWithData(ctx context.Context, delay time.Duration, content []byte, contentType string) error {
+	err := m.respond(func() error {
+		return m.requeue(ctx, m.postponementWithData(delay, content, contentType))
 	})
 	if err != nil {
 		return fmt.Errorf("postponing message: %w", err)

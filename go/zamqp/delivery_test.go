@@ -184,6 +184,21 @@ func TestPostponementReturnsToItsQueueAfterTheDelay(t *testing.T) {
 	require.Equal(t, "myqueue", queue.Options["x-dead-letter-routing-key"])
 }
 
+func TestPostponementWithDataCarriesTheNewBodyAndKeepsTheAttempt(t *testing.T) {
+	t.Parallel()
+
+	del := deliveryOf(amqp091.Publishing{Headers: amqp091.Table{headerAttempt: 3}, Body: []byte("old")})
+
+	postponed := del.postponementWithData(30*time.Second, []byte("new"), "text/plain")
+
+	data, contentType, err := postponed.Content()
+	require.NoError(t, err)
+	require.Equal(t, "new", string(data))
+	require.Equal(t, "text/plain", contentType)
+	require.Equal(t, 3, attempt(postponed.Options().Headers))
+	require.Equal(t, 30000, postponed.queueDefinition().Options[amqp091.QueueMessageTTLArg])
+}
+
 func TestContinuationPublishesUnderTheDeliverysJob(t *testing.T) {
 	t.Parallel()
 
