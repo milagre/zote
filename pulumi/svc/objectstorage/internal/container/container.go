@@ -70,6 +70,11 @@ func Setup(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*types.Result,
 
 	cfg := a.Config
 
+	prio, err := a.Cluster.PodPriority(infra.PurposeData, cfg.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("priority: %w", err)
+	}
+
 	var prof *profile.Profile
 	if cfg.Profile != nil {
 		p, err := profile.New(*cfg.Profile)
@@ -178,6 +183,12 @@ func Setup(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*types.Result,
 			},
 		}
 	}
+	// The chart's post-install bucket Job takes no class; it runs at the
+	// cluster default.
+	if prio.Class != "" {
+		vals["priorityClassName"] = prio.Class
+	}
+
 	values := helm.Values(vals)
 
 	ver := defaultMinIOChartVersion
@@ -197,7 +208,7 @@ func Setup(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*types.Result,
 		Version:   pulumi.String(ver).ToStringPtrOutput(),
 		Values:    values,
 		SkipAwait: pulumi.Bool(true),
-	}, pulumi.Parent(parent), pulumi.DependsOn([]pulumi.Resource{sec}))
+	}, pulumi.Parent(parent), pulumi.DependsOn(append([]pulumi.Resource{sec}, prio.Ready...)))
 	if err != nil {
 		return nil, fmt.Errorf("minio helm release: %w", err)
 	}

@@ -39,7 +39,7 @@ func TestHTTP01Solvers_answerThroughTheGatewaysHTTPListener(t *testing.T) {
 	c := &infra.Cluster{}
 	c.SetGateway("gateway", "infra")
 
-	solvers := http01Solvers(c.Gateway)
+	solvers := http01Solvers(c.Gateway, infra.PodPriority{})
 	if len(solvers) != 1 {
 		t.Fatalf("solvers = %v, want the Gateway's", solvers)
 	}
@@ -53,5 +53,27 @@ func TestHTTP01Solvers_answerThroughTheGatewaysHTTPListener(t *testing.T) {
 	if ref["name"] != pulumi.String("gateway") || ref["namespace"] != pulumi.String("infra") ||
 		ref["sectionName"] != pulumi.String(infra.GatewayHTTPListener) {
 		t.Errorf("parentRef = %v, want the Gateway's HTTP listener", ref)
+	}
+}
+
+func TestHTTP01Solvers_runAtTheClass(t *testing.T) {
+	t.Parallel()
+
+	c := &infra.Cluster{}
+	c.SetGateway("gateway", "infra")
+
+	for class, want := range map[string]any{"high": pulumi.String("high"), "": nil} {
+		solvers := http01Solvers(c.Gateway, infra.PodPriority{Class: class})
+		route, _ := solvers[0].(pulumi.Map)["http01"].(pulumi.Map)["gatewayHTTPRoute"].(pulumi.Map)
+		template, _ := route["podTemplate"].(pulumi.Map)
+		spec, _ := template["spec"].(pulumi.Map)
+
+		var got any
+		if v, ok := spec["priorityClassName"]; ok {
+			got = v
+		}
+		if got != want {
+			t.Errorf("class %q: solver priorityClassName = %v, want %v", class, got, want)
+		}
 	}
 }

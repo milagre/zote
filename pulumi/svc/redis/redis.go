@@ -11,6 +11,7 @@ import (
 
 	"github.com/milagre/zote/pulumi/cloud"
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	doredis "github.com/milagre/zote/pulumi/svc/redis/internal/cloud/digitalocean"
 	"github.com/milagre/zote/pulumi/svc/redis/internal/container"
 	"github.com/milagre/zote/pulumi/util/profile"
@@ -26,6 +27,8 @@ type Args struct {
 
 	Config Config
 	Cloud  cloud.Cloud
+
+	Cluster *infra.Cluster
 }
 
 type K8s struct {
@@ -122,7 +125,13 @@ func selectBackend(ctx *pulumi.Context, name string, args *Args, parent pulumi.R
 			return nil, fmt.Errorf("%s: profile: %w", typeToken, err)
 		}
 
+		prio, err := args.Cluster.PodPriority(infra.PurposeData, args.Config.Container.Priority)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", typeToken, err)
+		}
+
 		cArgs := container.Args{
+			Priority:  prio,
 			Namespace: args.Namespace,
 			Name:      args.Name,
 			Version:   args.Config.Version,

@@ -11,6 +11,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/svc/influxdb/internal/container"
 	"github.com/milagre/zote/pulumi/svc/internal/backup"
 	"github.com/milagre/zote/pulumi/util/profile"
@@ -39,6 +40,8 @@ type Args struct {
 
 	// Backup, when set, dumps the instance on its schedule.
 	Backup *Backup
+
+	Cluster *infra.Cluster
 }
 
 // K8s names the ConfigMap and Secret created in the target namespace.
@@ -142,6 +145,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 			Namespace: args.Namespace,
 			Name:      clientName,
 			Spec:      *args.Backup,
+			Cluster:   args.Cluster,
 			Dumper: backup.Dumper{
 				Image:  fmt.Sprintf("influxdb:%s-alpine", args.Config.Version),
 				Shell:  "/bin/sh",

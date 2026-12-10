@@ -9,6 +9,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/internal/helm"
 	"github.com/milagre/zote/pulumi/svc/objectstorage"
 	"github.com/milagre/zote/pulumi/util/endpoint"
@@ -28,6 +29,36 @@ type Result struct {
 	Push       url.URL
 }
 
+// distributedPriorityPaths is every component and subchart's own class: the
+// chart has no global one. The alertmanager Deployment reads query_frontend's,
+// which is set alongside its own.
+var distributedPriorityPaths = []string{
+	"alertmanager.priorityClassName",
+	"distributor.priorityClassName",
+	"ingester.priorityClassName",
+	"querier.priorityClassName",
+	"query_frontend.priorityClassName",
+	"query_scheduler.priorityClassName",
+	"store_gateway.priorityClassName",
+	"compactor.priorityClassName",
+	"overrides_exporter.priorityClassName",
+	"ruler.priorityClassName",
+	"ruler_querier.priorityClassName",
+	"ruler_query_frontend.priorityClassName",
+	"ruler_query_scheduler.priorityClassName",
+	"gateway.priorityClassName",
+	"kafka.priorityClassName",
+	"chunks-cache.priorityClassName",
+	"index-cache.priorityClassName",
+	"metadata-cache.priorityClassName",
+	"results-cache.priorityClassName",
+	"continuous_test.priorityClassName",
+	"smoke_test.priorityClassName",
+	"minio.priorityClassName",
+	"rollout_operator.priorityClassName",
+	"grafana-agent-operator.priorityClassName",
+}
+
 type Args struct {
 	Env           env.Env
 	Namespace     string
@@ -35,6 +66,7 @@ type Args struct {
 	Bucket        string
 	ChartVersion  string // empty uses defaultVersion
 	ObjectStorage objectstorage.ObjectStorage
+	Priority      infra.PodPriority
 }
 
 func Deploy(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*Result, error) {
@@ -100,7 +132,11 @@ func Deploy(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*Result, erro
 		return nil, fmt.Errorf("helm release: %w", err)
 	}
 
-	relOpts := []pulumi.ResourceOption{pulumi.Parent(parent)}
+	if err := helm.SetPriority(values, a.Priority, distributedPriorityPaths...); err != nil {
+		return nil, fmt.Errorf("values: %w", err)
+	}
+
+	relOpts := []pulumi.ResourceOption{pulumi.Parent(parent), pulumi.DependsOn(a.Priority.Ready)}
 	if d := a.ObjectStorage.Deps; len(d) > 0 {
 		relOpts = append(relOpts, pulumi.DependsOn(d))
 	}

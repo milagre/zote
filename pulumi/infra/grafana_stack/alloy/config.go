@@ -10,6 +10,8 @@ import (
 type Config struct {
 	Version string      `yaml:"version"`
 	Profile profile.Raw `yaml:"profile,omitempty"`
+
+	Priority string `yaml:"priority,omitempty"`
 }
 
 func (c *Config) Validate() error {

@@ -16,9 +16,11 @@ import (
 	metav1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/meta/v1"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/svc/objectstorage"
 	"github.com/milagre/zote/pulumi/util/annotations"
 	"github.com/milagre/zote/pulumi/util/labels"
+	"github.com/milagre/zote/pulumi/util/nodepool"
 	"github.com/milagre/zote/pulumi/util/profile"
 	"github.com/milagre/zote/pulumi/util/stringdata"
 )
@@ -65,6 +67,8 @@ type Spec struct {
 	Bucket   string
 	Schedule string // k8s cron syntax, Etc/UTC
 	Profile  profile.Profile
+
+	Priority string
 }
 
 // Dumper is the store-specific half of a run. Script runs under Shell in
@@ -86,6 +90,7 @@ type Args struct {
 	Name      string
 	Spec      Spec
 	Dumper    Dumper
+	Cluster   *infra.Cluster
 }
 
 func (s Spec) Validate() error {
@@ -115,6 +120,11 @@ func New(ctx *pulumi.Context, resourceName string, parent pulumi.Resource, a Arg
 		return fmt.Errorf("backup: Name is required")
 	}
 	if err := a.Spec.Validate(); err != nil {
+		return fmt.Errorf("backup: %w", err)
+	}
+
+	prio, err := a.Cluster.PodPriority(infra.PurposeCronJob, a.Spec.Priority)
+	if err != nil {
 		return fmt.Errorf("backup: %w", err)
 	}
 
@@ -177,9 +187,16 @@ func New(ctx *pulumi.Context, resourceName string, parent pulumi.Resource, a Arg
 				Spec: &batchv1.JobSpecArgs{
 					BackoffLimit: pulumi.Int(2),
 					Template: &corev1.PodTemplateSpecArgs{
-						Metadata: &metav1.ObjectMetaArgs{Labels: podLabels},
+						Metadata: &metav1.ObjectMetaArgs{
+							Labels: podLabels,
+							Annotations: pulumi.StringMap{
+								annotations.SafeToEvictKey: pulumi.String(annotations.SafeToEvictValueNever),
+							},
+						},
 						Spec: &corev1.PodSpecArgs{
-							RestartPolicy: pulumi.String("Never"),
+							PriorityClassName: prio.ClassName(),
+							Tolerations:       corev1.TolerationArray{nodepool.EphemeralToleration()},
+							RestartPolicy:     pulumi.String("Never"),
 							Volumes: corev1.VolumeArray{
 								&corev1.VolumeArgs{Name: pulumi.String("dump"), EmptyDir: &corev1.EmptyDirVolumeSourceArgs{}},
 							},
@@ -217,7 +234,7 @@ func New(ctx *pulumi.Context, resourceName string, parent pulumi.Resource, a Arg
 				},
 			},
 		},
-	}, pulumi.Parent(parent), pulumi.DependsOn(a.Spec.Storage.Deps)); err != nil {
+	}, pulumi.Parent(parent), pulumi.DependsOn(a.Spec.Storage.Deps), pulumi.DependsOn(prio.Ready)); err != nil {
 		return fmt.Errorf("backup: cronjob: %w", err)
 	}
 

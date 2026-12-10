@@ -13,6 +13,8 @@ type Config struct {
 	User    string       `yaml:"user"`
 	Buckets []Bucket     `yaml:"buckets"`
 	Profile *profile.Raw `yaml:"profile,omitempty"`
+
+	Priority string `yaml:"priority,omitempty"`
 }
 
 // Bucket names a bucket the chart should create.

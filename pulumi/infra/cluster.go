@@ -33,6 +33,10 @@ type Cluster struct {
 
 	// Gateway is the cluster's shared entry point for routed traffic.
 	Gateway *Gateway
+
+	// Priority is the installed priority scheme. Nil runs every pod at the
+	// cluster default.
+	Priority *Priority
 }
 
 // Gateway identifies the cluster's shared entry point for routed traffic.

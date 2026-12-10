@@ -88,6 +88,11 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		return nil, fmt.Errorf("nginx_gateway: config: %w", err)
 	}
 
+	prio, err := args.Cluster.PodPriority(infra.PurposeInfra, args.Config.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("nginx_gateway: %w", err)
+	}
+
 	gatewayName := strings.TrimSpace(args.GatewayName)
 	if gatewayName == "" {
 		gatewayName = DefaultGatewayName
@@ -112,8 +117,8 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 	if err := helm.InstallChart(ctx, args.Namespace, name, spec, &helm.ChartArgs{
 		Namespace: args.Namespace,
 		Version:   helm.OptionalChartVersion(args.Config.Version),
-		Values:    values(args, prof, gatewayName),
-		DependsOn: ready,
+		Values:    values(args, prof, gatewayName, prio),
+		DependsOn: append(append([]pulumi.Resource{}, ready...), prio.Ready...),
 	}, &comp.ChartComponent); err != nil {
 		return nil, err
 	}
@@ -288,7 +293,9 @@ func retainOnDelete(_ context.Context, a *pulumi.ResourceTransformArgs) *pulumi.
 	return &pulumi.ResourceTransformResult{Props: a.Props, Opts: a.Opts}
 }
 
-func values(args *Args, p profile.Profile, gatewayName string) pulumi.Map {
+// values configures the chart. Its certificate Job takes no class and runs at
+// the cluster default.
+func values(args *Args, p profile.Profile, gatewayName string, prio infra.PodPriority) pulumi.Map {
 	autoscaling := map[string]any{
 		"enable":                            true,
 		"minReplicas":                       3,
@@ -306,25 +313,32 @@ func values(args *Args, p profile.Profile, gatewayName string) pulumi.Map {
 		serviceType = "NodePort"
 	}
 
+	// The chart only offers a ServiceMonitor for the data plane; scrape
+	// annotations let annotation-based discovery find its pods. Its pod values
+	// take no class either, so the class goes in the same patch.
+	dataPlaneTemplate := map[string]any{
+		"metadata": map[string]any{
+			"annotations": map[string]string{
+				"prometheus.io/scrape": "true",
+				"prometheus.io/port":   dataPlaneMetricsPort,
+			},
+		},
+	}
+	controlPlane := map[string]any{
+		"gatewayClassName": DefaultGatewayClass,
+		"productTelemetry": map[string]any{"enable": false},
+	}
+	if prio.Class != "" {
+		dataPlaneTemplate["spec"] = map[string]any{"priorityClassName": prio.Class}
+		controlPlane["priorityClassName"] = prio.Class
+	}
+
 	nginx := map[string]any{
 		"autoscaling": autoscaling,
-		// The chart only offers a ServiceMonitor for the data plane; scrape
-		// annotations let annotation-based discovery find its pods.
 		"patches": []any{
 			map[string]any{
-				"type": "StrategicMerge",
-				"value": map[string]any{
-					"spec": map[string]any{
-						"template": map[string]any{
-							"metadata": map[string]any{
-								"annotations": map[string]string{
-									"prometheus.io/scrape": "true",
-									"prometheus.io/port":   dataPlaneMetricsPort,
-								},
-							},
-						},
-					},
-				},
+				"type":  "StrategicMerge",
+				"value": map[string]any{"spec": map[string]any{"template": dataPlaneTemplate}},
 			},
 		},
 		"container": map[string]any{
@@ -367,10 +381,7 @@ func values(args *Args, p profile.Profile, gatewayName string) pulumi.Map {
 	}
 
 	return helm.Values(map[string]any{
-		"nginxGateway": map[string]any{
-			"gatewayClassName": DefaultGatewayClass,
-			"productTelemetry": map[string]any{"enable": false},
-		},
-		"nginx": nginx,
+		"nginxGateway": controlPlane,
+		"nginx":        nginx,
 	})
 }

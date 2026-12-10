@@ -10,6 +10,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/k8s/internal/podspec"
 	"github.com/milagre/zote/pulumi/util/annotations"
 	"github.com/milagre/zote/pulumi/util/labels"
@@ -42,6 +43,10 @@ type Args struct {
 
 	Conf  Conf
 	Files Files
+
+	Cluster *infra.Cluster
+
+	Priority string
 }
 
 type Job struct {
@@ -82,6 +87,14 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 
 	spec.RestartPolicy = pulumi.String("Never")
 
+	prio, err := args.Cluster.PodPriority(infra.PurposeJob, args.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", typeToken, err)
+	}
+	if prio.Class != "" {
+		spec.PriorityClassName = pulumi.String(prio.Class)
+	}
+
 	backoff := defaultBackoffLimit
 	if args.Attempts != nil {
 		backoff = *args.Attempts
@@ -117,11 +130,14 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 				Metadata: &metav1.ObjectMetaArgs{
 					Name:   pulumi.String(args.Name),
 					Labels: podLabels,
+					Annotations: pulumi.StringMap{
+						annotations.SafeToEvictKey: pulumi.String(annotations.SafeToEvictValueNever),
+					},
 				},
 				Spec: spec,
 			},
 		},
-	}, pulumi.Parent(comp), pulumi.DeleteBeforeReplace(true)); err != nil {
+	}, pulumi.Parent(comp), pulumi.DeleteBeforeReplace(true), pulumi.DependsOn(prio.Ready)); err != nil {
 		return nil, fmt.Errorf("%s: job: %w", typeToken, err)
 	}
 

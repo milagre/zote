@@ -9,6 +9,7 @@ import (
 	corev1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/core/v1"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/util/profile"
 	"github.com/milagre/zote/pulumi/util/tokens"
 )
@@ -29,6 +30,7 @@ type Args struct {
 	Replicas  int // Cluster mode: StatefulSet size = Shards * (Replicas + 1); ignored when Standard is true
 	// Standard runs one redis-server without cluster mode (Shards and Replicas must be 0).
 	Standard bool
+	Priority infra.PodPriority
 }
 
 type Container struct {

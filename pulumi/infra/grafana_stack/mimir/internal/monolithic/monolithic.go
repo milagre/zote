@@ -11,6 +11,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/svc/objectstorage"
 	"github.com/milagre/zote/pulumi/util/annotations"
 	"github.com/milagre/zote/pulumi/util/endpoint"
@@ -42,6 +43,8 @@ type Args struct {
 	Bucket  string
 	Image   *string
 	Storage *string
+
+	Priority infra.PodPriority
 }
 
 func Deploy(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*Result, error) {
@@ -135,6 +138,7 @@ func Deploy(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*Result, erro
 					Labels: pulumi.StringMap{"app": pulumi.String(a.Name)},
 				},
 				Spec: &corev1.PodSpecArgs{
+					PriorityClassName:             a.Priority.ClassName(),
 					TerminationGracePeriodSeconds: pulumi.Int(terminationGracePeriod),
 					Containers: corev1.ContainerArray{
 						&corev1.ContainerArgs{
@@ -203,7 +207,7 @@ func Deploy(ctx *pulumi.Context, parent pulumi.Resource, a *Args) (*Result, erro
 		},
 	},
 		pulumi.Parent(parent),
-		pulumi.DependsOn([]pulumi.Resource{cm, svc}),
+		pulumi.DependsOn(append([]pulumi.Resource{cm, svc}, a.Priority.Ready...)),
 		pulumi.IgnoreChanges([]string{"spec.volumeClaimTemplates"}),
 	)
 	if err != nil {

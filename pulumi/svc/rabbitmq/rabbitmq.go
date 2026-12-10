@@ -239,6 +239,11 @@ func selectBackend(ctx *pulumi.Context, name string, args *Args, parent pulumi.R
 		return nil, fmt.Errorf("%s: profile: %w", typeToken, err)
 	}
 
+	prio, err := args.Cluster.PodPriority(infra.PurposeData, args.Config.Container.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", typeToken, err)
+	}
+
 	cArgs := container.Args{
 		Env:       args.Env,
 		Namespace: args.Namespace,
@@ -246,6 +251,7 @@ func selectBackend(ctx *pulumi.Context, name string, args *Args, parent pulumi.R
 		Version:   args.Config.Version,
 		Profile:   prof,
 		Setup:     args.Setup,
+		Priority:  prio,
 	}
 
 	c, err := container.New(ctx, name, &cArgs, pulumi.Parent(parent))

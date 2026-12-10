@@ -10,6 +10,8 @@ import (
 // can be supplied programmatically via parent [rabbitmq.Args.Setup]).
 type Spec struct {
 	Profile profile.Raw `yaml:"profile"`
+
+	Priority string `yaml:"priority,omitempty"`
 }
 
 func (s *Spec) Validate() error {

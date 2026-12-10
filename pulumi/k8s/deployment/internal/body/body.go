@@ -46,8 +46,13 @@ type Args struct {
 	Autoscale *scaledobject.Spec
 
 	// Cluster supplies autoscaling coordinates (KEDA availability, metrics
-	// query endpoint). Required when Autoscale is set.
+	// query endpoint) and the priority scheme. Required when Autoscale is set.
 	Cluster *infra.Cluster
+
+	// Purpose picks the class this Deployment runs at when Priority is empty.
+	Purpose infra.Purpose
+
+	Priority string
 }
 
 // Register creates the Deployment.
@@ -66,6 +71,9 @@ func Register(
 	}
 	if args.Type == "" {
 		return nil, fmt.Errorf("body: Type is required")
+	}
+	if args.Purpose == "" {
+		return nil, fmt.Errorf("body: Purpose is required")
 	}
 
 	podLabels := labels.Pod(args.Namespace, args.Name)
@@ -107,6 +115,15 @@ func Register(
 	}
 
 	childOpts := append([]pulumi.ResourceOption{pulumi.Parent(parent)}, opts...)
+
+	prio, err := args.Cluster.PodPriority(args.Purpose, args.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("body: %w", err)
+	}
+	if prio.Class != "" {
+		spec.PriorityClassName = pulumi.String(prio.Class)
+		childOpts = append(childOpts, pulumi.DependsOn(prio.Ready))
+	}
 
 	ns := pulumi.String(args.Namespace)
 

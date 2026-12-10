@@ -6,6 +6,7 @@ import (
 
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/internal/helm"
 	"github.com/milagre/zote/pulumi/util/tokens"
 )
@@ -23,6 +24,8 @@ type Args struct {
 	Namespace string
 
 	Config Config
+
+	Cluster *infra.Cluster
 }
 
 type Service struct {
@@ -48,8 +51,12 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		return nil, fmt.Errorf("prometheus: config: %w", err)
 	}
 
-	comp := &Prometheus{}
-	if err := helm.RegisterChart(ctx, name, spec, &helm.ChartArgs{
+	prio, err := args.Cluster.PodPriority(infra.PurposeInfra, args.Config.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("prometheus: %w", err)
+	}
+
+	chartArgs := &helm.ChartArgs{
 		Namespace: args.Namespace,
 		Version:   helm.OptionalChartVersion(args.Config.Version),
 		Values: helm.Values(map[string]any{
@@ -62,8 +69,27 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 				},
 			},
 		}),
-	}, &comp.ChartComponent, opts...); err != nil {
-		return nil, err
+	}
+	// The stack has no global class: each component and subchart takes its own.
+	if err := chartArgs.Priority(prio,
+		"prometheusOperator.priorityClassName",
+		"prometheusOperator.admissionWebhooks.patch.priorityClassName",
+		"prometheusOperator.admissionWebhooks.deployment.priorityClassName",
+		"prometheus.prometheusSpec.priorityClassName",
+		"alertmanager.alertmanagerSpec.priorityClassName",
+		"thanosRuler.thanosRulerSpec.priorityClassName",
+		"grafana.priorityClassName",
+		"grafana.imageRenderer.priorityClassName",
+		"kube-state-metrics.priorityClassName",
+		"prometheus-node-exporter.priorityClassName",
+		"prometheus-windows-exporter.priorityClassName",
+	); err != nil {
+		return nil, fmt.Errorf("prometheus: %w", err)
+	}
+
+	comp := &Prometheus{}
+	if err := helm.RegisterChart(ctx, name, spec, chartArgs, &comp.ChartComponent, opts...); err != nil {
+		return nil, fmt.Errorf("prometheus: %w", err)
 	}
 
 	comp.Service = Service{

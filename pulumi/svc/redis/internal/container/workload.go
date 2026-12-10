@@ -68,6 +68,7 @@ func registerStandardStatefulSet(
 					Annotations: prometheusPodAnnotationMap(),
 				},
 				Spec: &corev1.PodSpecArgs{
+					PriorityClassName:             args.Priority.ClassName(),
 					TerminationGracePeriodSeconds: pulumi.Int(60),
 					Containers: corev1.ContainerArray{
 						&corev1.ContainerArgs{
@@ -137,6 +138,7 @@ func registerStandardStatefulSet(
 		},
 	},
 		pulumi.Parent(comp),
+		pulumi.DependsOn(args.Priority.Ready),
 		pulumi.IgnoreChanges([]string{
 			"spec.volumeClaimTemplates",
 		}),
@@ -178,6 +180,7 @@ func registerClusterStatefulSet(
 					Annotations: prometheusPodAnnotationMap(),
 				},
 				Spec: &corev1.PodSpecArgs{
+					PriorityClassName:             args.Priority.ClassName(),
 					TerminationGracePeriodSeconds: pulumi.Int(60),
 					Containers: corev1.ContainerArray{
 						&corev1.ContainerArgs{
@@ -285,6 +288,7 @@ func registerClusterStatefulSet(
 		},
 	},
 		pulumi.Parent(comp),
+		pulumi.DependsOn(args.Priority.Ready),
 		pulumi.IgnoreChanges([]string{
 			// VolumeClaimTemplates is full of server-populated metadata/status that
 			// pulumi-kubernetes reports as diffs and forces StatefulSet replacement on.

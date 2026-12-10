@@ -77,6 +77,8 @@ type Args struct {
 	// Cluster supplies registered ingress classes for HTTP workloads.
 	Cluster *infra.Cluster
 
+	Priority string
+
 	PublicDomains []string // HTTP: <name>.<ns>.<suffix> each
 	Veneers       []string // extra public hostnames verbatim
 
@@ -140,6 +142,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 				VeneerHostnames: args.Veneers,
 			},
 			Autoscale: args.Autoscale,
+			Priority:  args.Priority,
 			Cluster:   args.Cluster,
 		}, pulumi.Parent(comp)); err != nil {
 			return nil, fmt.Errorf("%s: %w", typeToken, err)
@@ -159,6 +162,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 			Files:     args.Files,
 			Metrics:   args.Metrics,
 			Autoscale: args.Autoscale,
+			Priority:  args.Priority,
 			Cluster:   args.Cluster,
 		}, pulumi.Parent(comp)); err != nil {
 			return nil, fmt.Errorf("%s: %w", typeToken, err)

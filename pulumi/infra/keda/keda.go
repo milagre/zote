@@ -42,12 +42,22 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		return nil, fmt.Errorf("keda: config: %w", err)
 	}
 
-	comp := &Keda{}
-	if err := helm.RegisterChart(ctx, name, spec, &helm.ChartArgs{
+	prio, err := args.Cluster.PodPriority(infra.PurposeInfra, args.Config.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("keda: %w", err)
+	}
+
+	chartArgs := &helm.ChartArgs{
 		Namespace: args.Namespace,
 		Version:   helm.OptionalChartVersion(args.Config.Version),
-	}, &comp.ChartComponent, opts...); err != nil {
-		return nil, err
+	}
+	if err := chartArgs.Priority(prio, "priorityClassName"); err != nil {
+		return nil, fmt.Errorf("keda: %w", err)
+	}
+
+	comp := &Keda{}
+	if err := helm.RegisterChart(ctx, name, spec, chartArgs, &comp.ChartComponent, opts...); err != nil {
+		return nil, fmt.Errorf("keda: %w", err)
 	}
 
 	if args.Cluster != nil {

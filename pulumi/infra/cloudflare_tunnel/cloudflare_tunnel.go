@@ -52,13 +52,25 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		return nil, fmt.Errorf("cloudflare_tunnel: config: %w", err)
 	}
 
-	comp := &CloudflareTunnel{}
-	if err := helm.RegisterChart(ctx, name, spec, &helm.ChartArgs{
+	prio, err := args.Cluster.PodPriority(infra.PurposeInfra, args.Config.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("cloudflare_tunnel: %w", err)
+	}
+
+	chartArgs := &helm.ChartArgs{
 		Namespace: args.Namespace,
 		Version:   helm.OptionalChartVersion(args.Config.Version),
 		Values:    chartValues(args),
-	}, &comp.ChartComponent, opts...); err != nil {
-		return nil, err
+	}
+	// The controller starts the cloudflared connectors itself, at the class in
+	// cloudflared.priorityClassName.
+	if err := chartArgs.Priority(prio, "priorityClassName", "cloudflared.priorityClassName"); err != nil {
+		return nil, fmt.Errorf("cloudflare_tunnel: %w", err)
+	}
+
+	comp := &CloudflareTunnel{}
+	if err := helm.RegisterChart(ctx, name, spec, chartArgs, &comp.ChartComponent, opts...); err != nil {
+		return nil, fmt.Errorf("cloudflare_tunnel: %w", err)
 	}
 
 	comp.IngressClassName = pulumi.String(IngressClassName).ToStringOutput()

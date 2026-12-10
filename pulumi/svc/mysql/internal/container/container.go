@@ -12,6 +12,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/util/annotations"
 	"github.com/milagre/zote/pulumi/util/labels"
 	"github.com/milagre/zote/pulumi/util/profile"
@@ -42,6 +43,7 @@ type Args struct {
 	Container *Spec
 	Database  string
 	Username  string
+	Priority  infra.PodPriority
 }
 
 type Container struct {
@@ -202,7 +204,7 @@ func New(ctx *pulumi.Context, parentName string, args *Args, opts ...pulumi.Reso
 				},
 			},
 		},
-	}, pulumi.Parent(comp)); err != nil {
+	}, pulumi.Parent(comp), pulumi.DependsOn(args.Priority.Ready)); err != nil {
 		return nil, fmt.Errorf("%s: statefulset: %w", typeToken, err)
 	}
 
@@ -225,6 +227,7 @@ func (c *Container) Password() pulumi.StringOutput { return c.password }
 
 func podSpec(primary profile.Profile, args *Args, cfgCM *corev1.ConfigMap, passwordSecret *corev1.Secret) *corev1.PodSpecArgs {
 	return &corev1.PodSpecArgs{
+		PriorityClassName: args.Priority.ClassName(),
 		Volumes: corev1.VolumeArray{
 			&corev1.VolumeArgs{
 				Name:     pulumi.String("conf"),

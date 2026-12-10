@@ -8,6 +8,7 @@ import (
 	metav1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/meta/v1"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/util/annotations"
 	"github.com/milagre/zote/pulumi/util/labels"
 	"github.com/milagre/zote/pulumi/util/profile"
@@ -31,6 +32,7 @@ func registerWorkload(
 	releaseName string,
 	version string,
 	prof profile.Profile,
+	prio infra.PodPriority,
 	cfgCM *corev1.ConfigMap,
 	cfgSecret *corev1.Secret,
 	sa *corev1.ServiceAccount,
@@ -81,6 +83,7 @@ func registerWorkload(
 					Annotations: podAnnotations,
 				},
 				Spec: &corev1.PodSpecArgs{
+					PriorityClassName:  prio.ClassName(),
 					ServiceAccountName: sa.Metadata.Name().Elem(),
 					SecurityContext: &corev1.PodSecurityContextArgs{
 						RunAsUser:  pulumi.Int(999),
@@ -212,7 +215,7 @@ func registerWorkload(
 		},
 	},
 		pulumi.Parent(comp),
-		pulumi.DependsOn([]pulumi.Resource{cfgCM, cfgSecret}),
+		pulumi.DependsOn(append([]pulumi.Resource{cfgCM, cfgSecret}, prio.Ready...)),
 		pulumi.IgnoreChanges([]string{
 			// VolumeClaimTemplates is full of server-populated metadata/status that
 			// pulumi-kubernetes reports as diffs and forces StatefulSet replacement on.

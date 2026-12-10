@@ -47,6 +47,8 @@ type Args struct {
 
 	// Cluster supplies autoscaling coordinates; required when Autoscale is set.
 	Cluster *infra.Cluster
+
+	Priority string
 }
 
 type Deployment struct {
@@ -92,6 +94,8 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		Ports:     ports,
 		Metrics:   args.Metrics,
 		Autoscale: args.Autoscale,
+		Purpose:   infra.PurposeWorker,
+		Priority:  args.Priority,
 		Cluster:   args.Cluster,
 	}, comp); err != nil {
 		return nil, fmt.Errorf("%s: %w", typeToken, err)

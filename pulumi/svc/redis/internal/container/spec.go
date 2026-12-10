@@ -9,6 +9,8 @@ import (
 // Spec is redis's YAML container branch (profile only today).
 type Spec struct {
 	Profile profile.Raw `yaml:"profile"`
+
+	Priority string `yaml:"priority,omitempty"`
 }
 
 func (s *Spec) Validate() error {

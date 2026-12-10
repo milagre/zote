@@ -7,6 +7,7 @@ import (
 	corev1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/core/v1"
 	metav1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/meta/v1"
 	networkingv1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/networking/v1"
+	policyv1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/policy/v1"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
@@ -63,6 +64,8 @@ type Args struct {
 	// Cluster supplies the Gateway, the tunnel ingress class and the TLS issuer
 	// for autodiscovery.
 	Cluster *infra.Cluster
+
+	Priority string
 }
 
 type Deployment struct {
@@ -97,6 +100,13 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		})
 	}
 
+	hasPublicHosts := len(args.Internal.PublicHostnames) > 0 || len(args.Internal.VeneerHostnames) > 0
+
+	purpose := infra.PurposeServe
+	if hasPublicHosts {
+		purpose = infra.PurposePublic
+	}
+
 	if _, err := body.Register(ctx, resourceName, body.Args{
 		Env:       args.Env,
 		Name:      args.Name,
@@ -117,6 +127,8 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 			Freq: args.Setup.Freq,
 		},
 		Autoscale: args.Autoscale,
+		Purpose:   purpose,
+		Priority:  args.Priority,
 		Cluster:   args.Cluster,
 	}, comp); err != nil {
 		return nil, fmt.Errorf("%s: %w", typeToken, err)
@@ -127,7 +139,10 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		return nil, err
 	}
 
-	hasPublicHosts := len(args.Internal.PublicHostnames) > 0 || len(args.Internal.VeneerHostnames) > 0
+	if err := registerDisruptionBudget(ctx, resourceName, args, comp); err != nil {
+		return nil, err
+	}
+
 	if hasPublicHosts {
 		if _, err := httproute.Register(ctx, resourceName, httproute.Args{
 			Env:       args.Env,
@@ -225,6 +240,32 @@ func registerService(ctx *pulumi.Context, name string, args *Args, parent pulumi
 	}
 
 	return svc, nil
+}
+
+// registerDisruptionBudget lets a node drain evict one pod at a time, so a
+// workload running more than one replica keeps serving while it moves. A single
+// replica can still be evicted; a minAvailable budget would block the drain.
+func registerDisruptionBudget(ctx *pulumi.Context, name string, args *Args, parent pulumi.Resource) error {
+	_, err := policyv1.NewPodDisruptionBudget(ctx, name, &policyv1.PodDisruptionBudgetArgs{
+		Metadata: &metav1.ObjectMetaArgs{
+			Name:      pulumi.String(args.Name),
+			Namespace: pulumi.String(args.Namespace),
+		},
+		Spec: &policyv1.PodDisruptionBudgetSpecArgs{
+			MaxUnavailable: pulumi.Int(1),
+			Selector: &metav1.LabelSelectorArgs{
+				MatchLabels: pulumi.StringMap{
+					"app":    pulumi.String(args.Name),
+					"deploy": pulumi.String("http"),
+				},
+			},
+		},
+	}, pulumi.Parent(parent))
+	if err != nil {
+		return fmt.Errorf("disruption budget: %w", err)
+	}
+
+	return nil
 }
 
 // registerTunnelIngress exposes the workload through the

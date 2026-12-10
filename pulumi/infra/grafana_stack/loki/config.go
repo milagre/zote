@@ -12,6 +12,8 @@ type Config struct {
 	Monolithic bool        `yaml:"monolithic"`
 	Profile    profile.Raw `yaml:"profile"`
 	Bucket     string      `yaml:"bucket"`
+
+	Priority string `yaml:"priority,omitempty"`
 }
 
 func (c *Config) Validate() error {

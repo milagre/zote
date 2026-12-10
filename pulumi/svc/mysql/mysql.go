@@ -11,6 +11,7 @@ import (
 
 	"github.com/milagre/zote/pulumi/cloud"
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/svc/internal/backup"
 	"github.com/milagre/zote/pulumi/svc/mysql/internal/container"
 	"github.com/milagre/zote/pulumi/svc/mysql/internal/digitalocean"
@@ -48,6 +49,8 @@ type Args struct {
 
 	// Backup, when set, dumps the database on its schedule.
 	Backup *Backup
+
+	Cluster *infra.Cluster
 }
 
 type K8s struct {
@@ -129,6 +132,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 			Namespace: args.Namespace,
 			Name:      clientName,
 			Spec:      *args.Backup,
+			Cluster:   args.Cluster,
 			Dumper: backup.Dumper{
 				Image:  fmt.Sprintf("mysql:%s", args.Config.Version),
 				Shell:  "/bin/bash",
@@ -169,7 +173,13 @@ type backend interface {
 func selectBackend(ctx *pulumi.Context, name string, args *Args, parent pulumi.Resource) (backend, error) {
 	switch {
 	case args.Config.Container != nil:
+		prio, err := args.Cluster.PodPriority(infra.PurposeData, args.Config.Container.Priority)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", typeToken, err)
+		}
+
 		c, err := container.New(ctx, name, &container.Args{
+			Priority:  prio,
 			Env:       args.Env,
 			Namespace: args.Namespace,
 			Name:      fmt.Sprintf("mysql-%s", args.Name),

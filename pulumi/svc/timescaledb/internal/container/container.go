@@ -11,6 +11,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/util/annotations"
 	"github.com/milagre/zote/pulumi/util/labels"
 	"github.com/milagre/zote/pulumi/util/profile"
@@ -37,6 +38,8 @@ type Args struct {
 	Profile   profile.Profile
 	User      string
 	Database  string
+
+	Priority string
 }
 
 type Container struct {
@@ -55,7 +58,7 @@ type Container struct {
 	database pulumi.StringOutput
 }
 
-func New(ctx *pulumi.Context, parentName string, args *Args, opts ...pulumi.ResourceOption) (*Container, error) {
+func New(ctx *pulumi.Context, parentName string, args *Args, prio infra.PodPriority, opts ...pulumi.ResourceOption) (*Container, error) {
 	if args == nil {
 		return nil, fmt.Errorf("%s: args is required", typeToken)
 	}
@@ -138,6 +141,7 @@ func New(ctx *pulumi.Context, parentName string, args *Args, opts ...pulumi.Reso
 					Labels: podLabels,
 				},
 				Spec: &corev1.PodSpecArgs{
+					PriorityClassName: prio.ClassName(),
 					Containers: corev1.ContainerArray{
 						&corev1.ContainerArgs{
 							Name:  pulumi.String("timescaledb"),
@@ -180,7 +184,7 @@ func New(ctx *pulumi.Context, parentName string, args *Args, opts ...pulumi.Reso
 				},
 			},
 		},
-	}, pulumi.Parent(comp))
+	}, pulumi.Parent(comp), pulumi.DependsOn(prio.Ready))
 	if err != nil {
 		return nil, fmt.Errorf("%s: statefulset: %w", typeToken, err)
 	}

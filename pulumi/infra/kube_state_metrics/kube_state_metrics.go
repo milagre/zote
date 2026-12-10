@@ -8,6 +8,7 @@ import (
 
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/infra/grafana_stack"
 	"github.com/milagre/zote/pulumi/internal/helm"
 	"github.com/milagre/zote/pulumi/util/tokens"
@@ -27,6 +28,8 @@ type Args struct {
 	Namespace string
 
 	Config Config
+
+	Cluster *infra.Cluster
 }
 
 type KubeStateMetrics struct {
@@ -44,12 +47,22 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		return nil, fmt.Errorf("kube_state_metrics: config: %w", err)
 	}
 
-	comp := &KubeStateMetrics{}
-	if err := helm.RegisterChart(ctx, name, spec, &helm.ChartArgs{
+	prio, err := args.Cluster.PodPriority(infra.PurposeInfra, args.Config.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("kube_state_metrics: %w", err)
+	}
+
+	chartArgs := &helm.ChartArgs{
 		Namespace: args.Namespace,
 		Version:   helm.OptionalChartVersion(args.Config.Version),
 		Values:    chartValues(),
-	}, &comp.ChartComponent, opts...); err != nil {
+	}
+	if err := chartArgs.Priority(prio, "priorityClassName"); err != nil {
+		return nil, fmt.Errorf("kube_state_metrics: %w", err)
+	}
+
+	comp := &KubeStateMetrics{}
+	if err := helm.RegisterChart(ctx, name, spec, chartArgs, &comp.ChartComponent, opts...); err != nil {
 		return nil, fmt.Errorf("kube_state_metrics: %w", err)
 	}
 

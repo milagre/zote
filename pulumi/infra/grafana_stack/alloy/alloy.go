@@ -6,6 +6,7 @@ import (
 
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/internal/helm"
 	"github.com/milagre/zote/pulumi/util/tokens"
 )
@@ -23,6 +24,8 @@ type Args struct {
 	Config Config
 
 	River pulumi.StringInput
+
+	Priority infra.PodPriority
 }
 
 type Alloy struct {
@@ -39,13 +42,18 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		return nil, fmt.Errorf("alloy: values: %w", err)
 	}
 
-	comp := &Alloy{}
-	if err := helm.RegisterChart(ctx, name, spec, &helm.ChartArgs{
+	chartArgs := &helm.ChartArgs{
 		Namespace: args.Namespace,
 		Version:   helm.OptionalChartVersion(args.Config.Version),
 		Values:    values,
-	}, &comp.ChartComponent, opts...); err != nil {
-		return nil, err
+	}
+	if err := chartArgs.Priority(args.Priority, "controller.priorityClassName"); err != nil {
+		return nil, fmt.Errorf("alloy: %w", err)
+	}
+
+	comp := &Alloy{}
+	if err := helm.RegisterChart(ctx, name, spec, chartArgs, &comp.ChartComponent, opts...); err != nil {
+		return nil, fmt.Errorf("alloy: %w", err)
 	}
 
 	return comp, nil

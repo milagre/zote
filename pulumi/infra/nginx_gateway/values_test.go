@@ -6,10 +6,17 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/util/profile"
 )
 
 func chartValues(t *testing.T, typ string, num *profile.IntRange) pulumi.Map {
+	t.Helper()
+
+	return chartValuesAt(t, typ, num, infra.PodPriority{})
+}
+
+func chartValuesAt(t *testing.T, typ string, num *profile.IntRange, prio infra.PodPriority) pulumi.Map {
 	t.Helper()
 
 	e, err := env.New("zote", typ, "prod", "us-e1", "example.com", "z")
@@ -26,7 +33,7 @@ func chartValues(t *testing.T, typ string, num *profile.IntRange) pulumi.Map {
 		t.Fatalf("profile.New: %v", err)
 	}
 
-	return values(&Args{Env: e}, p, "public")
+	return values(&Args{Env: e}, p, "public", prio)
 }
 
 func lookup(t *testing.T, m pulumi.Map, keys ...string) pulumi.Input {
@@ -94,5 +101,38 @@ func TestValues_dataPlaneIsScraped(t *testing.T) {
 	ann, _ := lookup(t, patch, "value", "spec", "template", "metadata", "annotations").(pulumi.StringMap)
 	if ann["prometheus.io/scrape"] != pulumi.String("true") || ann["prometheus.io/port"] != pulumi.String("9113") {
 		t.Errorf("pod annotations = %v, want scraping on the agent's metrics port", ann)
+	}
+}
+
+func TestValues_controlAndDataPlaneRunAtTheClass(t *testing.T) {
+	t.Parallel()
+
+	v := chartValuesAt(t, "remote", nil, infra.PodPriority{Class: "edge"})
+
+	if got := lookup(t, v, "nginxGateway", "priorityClassName"); got != pulumi.String("edge") {
+		t.Errorf("control plane class = %v, want edge", got)
+	}
+
+	// The data plane's pods come from the Deployment the control plane
+	// generates, which takes them only through a patch.
+	patches, _ := lookup(t, v, "nginx", "patches").(pulumi.Array)
+	found := false
+	for _, patch := range patches {
+		pm, _ := patch.(pulumi.Map)
+		if lookup(t, pm, "value", "spec", "template", "spec", "priorityClassName") == pulumi.String("edge") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("patches = %v, want one setting the data plane's class", patches)
+	}
+}
+
+func TestValues_noClassLeavesTheChartsDefault(t *testing.T) {
+	t.Parallel()
+
+	v := chartValues(t, "remote", nil)
+	if _, ok := lookup(t, v, "nginxGateway").(pulumi.Map)["priorityClassName"]; ok {
+		t.Error("control plane class set without a scheme")
 	}
 }

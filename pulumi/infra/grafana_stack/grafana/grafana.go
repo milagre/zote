@@ -52,6 +52,8 @@ type Args struct {
 
 	// Datasources is optional chart `datasources:` values (e.g. built from Loki/Mimir URLs). Not loaded from Config YAML.
 	Datasources map[string]any
+
+	Priority infra.PodPriority
 }
 
 // Grafana is the umbrella component; chart workload and client ConfigMaps/Secrets are children. DependsOn the Helm release via [Grafana.Helm].
@@ -152,11 +154,16 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		values["datasources"] = helm.Values(args.Datasources)
 	}
 
-	if err := helm.InstallChart(ctx, args.Namespace, name, helmSpec, &helm.ChartArgs{
+	chartArgs := &helm.ChartArgs{
 		Namespace: args.Namespace,
 		Version:   helm.OptionalChartVersion(args.Config.Version),
 		Values:    values,
-	}, &comp.Helm); err != nil {
+	}
+	if err := chartArgs.Priority(args.Priority, "priorityClassName", "imageRenderer.priorityClassName"); err != nil {
+		return nil, fmt.Errorf("grafana: %w", err)
+	}
+
+	if err := helm.InstallChart(ctx, args.Namespace, name, helmSpec, chartArgs, &comp.Helm); err != nil {
 		return nil, fmt.Errorf("grafana: helm install: %w", err)
 	}
 

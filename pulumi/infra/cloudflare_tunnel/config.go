@@ -4,6 +4,8 @@ package cloudflare_tunnel
 // Credentials stay on root.cloudflare.
 type Config struct {
 	Version string `yaml:"version"`
+
+	Priority string `yaml:"priority,omitempty"`
 }
 
 func (*Config) Validate() error {

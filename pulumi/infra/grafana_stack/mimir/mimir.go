@@ -8,6 +8,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/infra/grafana_stack/mimir/internal/distributed"
 	"github.com/milagre/zote/pulumi/infra/grafana_stack/mimir/internal/monolithic"
 	"github.com/milagre/zote/pulumi/svc/objectstorage"
@@ -21,6 +22,8 @@ type Args struct {
 	Config Config
 
 	ObjectStorage objectstorage.ObjectStorage
+
+	Priority infra.PodPriority
 }
 
 type Mimir struct {
@@ -63,6 +66,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 			ObjectStorage: args.ObjectStorage,
 			Bucket:        args.Config.Bucket,
 			Storage:       storagePtr(args.Config.Storage),
+			Priority:      args.Priority,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("mimir: monolithic: %w", err)
@@ -81,6 +85,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 			Bucket:        args.Config.Bucket,
 			ChartVersion:  args.Config.Version,
 			ObjectStorage: args.ObjectStorage,
+			Priority:      args.Priority,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("mimir: distributed: %w", err)

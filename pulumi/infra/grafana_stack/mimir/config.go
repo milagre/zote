@@ -13,6 +13,8 @@ type Config struct {
 	// Storage sizes the monolithic ingester's TSDB volume. Empty uses the
 	// baked-in default; ignored when Monolithic is false.
 	Storage string `yaml:"storage"`
+
+	Priority string `yaml:"priority,omitempty"`
 }
 
 func (c *Config) Validate() error {

@@ -38,7 +38,8 @@ func registerBootstrapJob(
 					Name: pulumi.String(releaseName + "-cluster"),
 				},
 				Spec: &corev1.PodSpecArgs{
-					RestartPolicy: pulumi.String("Never"),
+					PriorityClassName: args.Priority.ClassName(),
+					RestartPolicy:     pulumi.String("Never"),
 					Containers: corev1.ContainerArray{
 						&corev1.ContainerArgs{
 							Name:            pulumi.String("cluster-bootstrap"),

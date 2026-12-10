@@ -10,6 +10,8 @@ import (
 type Spec struct {
 	Primary Tier `yaml:"primary"`
 	Replica Tier `yaml:"replica"`
+
+	Priority string `yaml:"priority,omitempty"`
 }
 
 type Tier struct {

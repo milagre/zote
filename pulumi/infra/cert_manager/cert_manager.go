@@ -61,14 +61,24 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 
 	gw := args.Cluster.Gateway
 
-	comp := &CertManager{}
-	if err := helm.RegisterChart(ctx, name, spec, &helm.ChartArgs{
+	prio, err := args.Cluster.PodPriority(infra.PurposeInfra, args.Config.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("cert_manager: %w", err)
+	}
+
+	chartArgs := &helm.ChartArgs{
 		Namespace: args.Namespace,
 		Version:   helm.OptionalChartVersion(args.Config.Version),
 		Values:    values(),
 		DependsOn: gw.Ready,
-	}, &comp.ChartComponent, opts...); err != nil {
-		return nil, err
+	}
+	if err := chartArgs.Priority(prio, "global.priorityClassName"); err != nil {
+		return nil, fmt.Errorf("cert_manager: %w", err)
+	}
+
+	comp := &CertManager{}
+	if err := helm.RegisterChart(ctx, name, spec, chartArgs, &comp.ChartComponent, opts...); err != nil {
+		return nil, fmt.Errorf("cert_manager: %w", err)
 	}
 
 	issuer, err := apiextensions.NewCustomResource(ctx, ClusterIssuerName, &apiextensions.CustomResourceArgs{
@@ -85,7 +95,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 					"privateKeySecretRef": pulumi.Map{
 						"name": pulumi.String(ClusterIssuerName),
 					},
-					"solvers": http01Solvers(gw),
+					"solvers": http01Solvers(gw, prio),
 				},
 			},
 		},
@@ -111,21 +121,28 @@ func values() pulumi.Map {
 	})
 }
 
-func http01Solvers(gw *infra.Gateway) pulumi.Array {
+// http01Solvers answers challenges through the Gateway. The solver pods are
+// started by cert-manager, not the chart, so they take their class here.
+func http01Solvers(gw *infra.Gateway, prio infra.PodPriority) pulumi.Array {
+	route := pulumi.Map{
+		"parentRefs": pulumi.Array{
+			pulumi.Map{
+				"name":        pulumi.String(gw.Name),
+				"namespace":   pulumi.String(gw.Namespace),
+				"kind":        pulumi.String("Gateway"),
+				"sectionName": pulumi.String(infra.GatewayHTTPListener),
+			},
+		},
+	}
+	if prio.Class != "" {
+		route["podTemplate"] = pulumi.Map{
+			"spec": pulumi.Map{"priorityClassName": pulumi.String(prio.Class)},
+		}
+	}
+
 	return pulumi.Array{
 		pulumi.Map{
-			"http01": pulumi.Map{
-				"gatewayHTTPRoute": pulumi.Map{
-					"parentRefs": pulumi.Array{
-						pulumi.Map{
-							"name":        pulumi.String(gw.Name),
-							"namespace":   pulumi.String(gw.Namespace),
-							"kind":        pulumi.String("Gateway"),
-							"sectionName": pulumi.String(infra.GatewayHTTPListener),
-						},
-					},
-				},
-			},
+			"http01": pulumi.Map{"gatewayHTTPRoute": route},
 		},
 	}
 }

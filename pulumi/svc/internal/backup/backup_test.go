@@ -3,8 +3,12 @@ package backup_test
 import (
 	"testing"
 
+	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
+
+	"github.com/milagre/zote/pulumi/internal/pulumitest"
 	"github.com/milagre/zote/pulumi/svc/internal/backup"
 	"github.com/milagre/zote/pulumi/svc/objectstorage"
+	"github.com/milagre/zote/pulumi/util/nodepool"
 	"github.com/milagre/zote/pulumi/util/profile"
 )
 
@@ -50,4 +54,48 @@ func TestSpec_Validate_errors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNew_runMayUseEphemeralNodesAndHoldsItsNode(t *testing.T) {
+	t.Parallel()
+
+	rs := pulumitest.Run(t, func(ctx *pulumi.Context) error {
+		parent := &struct{ pulumi.ResourceState }{}
+		if err := ctx.RegisterComponentResource("test:index:Parent", "parent", parent); err != nil {
+			return err
+		}
+
+		spec := validSpec()
+		spec.Storage.S3.URL = pulumi.String("http://storage.apps:9000").ToStringOutput()
+		spec.Storage.Creds = objectstorage.Credentials{
+			AccessKey: pulumi.String("access").ToStringOutput(),
+			SecretKey: pulumi.String("secret").ToStringOutput(),
+		}
+
+		return backup.New(ctx, "my-db", parent, backup.Args{
+			Namespace: "apps",
+			Name:      "my-db",
+			Spec:      spec,
+			Dumper:    backup.Dumper{Image: "my-db", Shell: "/bin/sh", Script: "true", Ext: ".gz"},
+		})
+	})
+
+	cronJobs := pulumitest.OfType(rs, "kubernetes:batch/v1:CronJob")
+	if len(cronJobs) != 1 {
+		t.Fatalf("cronjobs = %d, want 1", len(cronJobs))
+	}
+	pod := pulumitest.Lookup(cronJobs[0].Inputs, "spec", "jobTemplate", "spec", "template")
+
+	key := "cluster-autoscaler.kubernetes.io/safe-to-evict"
+	if got := pulumitest.Lookup(pod, "metadata", "annotations", key); got != "false" {
+		t.Errorf("pod %s = %v, want \"false\"", key, got)
+	}
+
+	tolerations, _ := pulumitest.Lookup(pod, "spec", "tolerations").([]any)
+	for _, tol := range tolerations {
+		if pulumitest.Tolerates(tol, nodepool.EphemeralTaintKey, nodepool.EphemeralTaintValue, nodepool.EphemeralTaintEffect) {
+			return
+		}
+	}
+	t.Errorf("tolerations = %v, want one for the ephemeral taint", tolerations)
 }

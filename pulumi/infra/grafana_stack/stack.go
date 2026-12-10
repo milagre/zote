@@ -97,11 +97,17 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		return nil, fmt.Errorf("%s: register: %w", typeToken, err)
 	}
 
+	prio, err := priorities(args)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", typeToken, err)
+	}
+
 	lk, err := loki.New(ctx, "loki", &loki.Args{
 		Env:           args.Env,
 		Namespace:     args.Namespace,
 		Config:        *args.Config.Loki,
 		ObjectStorage: args.ObjectStorage,
+		Priority:      prio.loki,
 	}, pulumi.Parent(comp))
 	if err != nil {
 		return nil, fmt.Errorf("%s: loki: %w", typeToken, err)
@@ -112,6 +118,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		Namespace:     args.Namespace,
 		Config:        *args.Config.Mimir,
 		ObjectStorage: args.ObjectStorage,
+		Priority:      prio.mimir,
 	}, pulumi.Parent(comp))
 	if err != nil {
 		return nil, fmt.Errorf("%s: mimir: %w", typeToken, err)
@@ -121,6 +128,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		Namespace: args.Namespace,
 		Config:    *args.Config.Alloy,
 		River:     defaultAlloyRiver(lk.PushURL, mm.PushURL),
+		Priority:  prio.alloy,
 	}, pulumi.Parent(comp))
 	if err != nil {
 		return nil, fmt.Errorf("%s: alloy: %w", typeToken, err)
@@ -134,6 +142,7 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		PublicDeps:    args.PublicDeps,
 		Cluster:       args.Cluster,
 		Datasources:   defaultGrafanaDatasources(lk.Gateway.String(), mm.Prometheus.String()),
+		Priority:      prio.grafana,
 	}, pulumi.Parent(comp))
 	if err != nil {
 		return nil, fmt.Errorf("%s: grafana: %w", typeToken, err)
@@ -450,3 +459,31 @@ loki.write "default" {
   }
 }
 `
+
+type stackPriorities struct {
+	loki, mimir, alloy, grafana infra.PodPriority
+}
+
+// priorities resolves each component's class: its own when set, otherwise the
+// services purpose's.
+func priorities(args *Args) (stackPriorities, error) {
+	var out stackPriorities
+	for _, c := range []struct {
+		name     string
+		override string
+		into     *infra.PodPriority
+	}{
+		{"loki", args.Config.Loki.Priority, &out.loki},
+		{"mimir", args.Config.Mimir.Priority, &out.mimir},
+		{"alloy", args.Config.Alloy.Priority, &out.alloy},
+		{"dashboard", args.Config.Dashboard.Priority, &out.grafana},
+	} {
+		prio, err := args.Cluster.PodPriority(infra.PurposeInfra, c.override)
+		if err != nil {
+			return stackPriorities{}, fmt.Errorf("%s: %w", c.name, err)
+		}
+		*c.into = prio
+	}
+
+	return out, nil
+}

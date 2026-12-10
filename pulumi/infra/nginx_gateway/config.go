@@ -15,6 +15,8 @@ type Config struct {
 	// ExternalCRDs is set where the platform installs the Gateway API CRDs
 	// itself, so they are not installed here.
 	ExternalCRDs bool `yaml:"external_crds"`
+
+	Priority string `yaml:"priority,omitempty"`
 }
 
 func (c *Config) ResourceProfile() (profile.Profile, error) {

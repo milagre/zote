@@ -10,6 +10,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/internal/helm"
 	"github.com/milagre/zote/pulumi/svc/objectstorage"
 	"github.com/milagre/zote/pulumi/util/endpoint"
@@ -38,6 +39,8 @@ type Args struct {
 	Config Config
 
 	ObjectStorage objectstorage.ObjectStorage
+
+	Priority infra.PodPriority
 }
 
 type Loki struct {
@@ -73,6 +76,19 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 	if err != nil {
 		return nil, fmt.Errorf("%s: values: %w", typeToken, err)
 	}
+
+	// The global class wins over each component's own; the caches and
+	// subcharts read only their own.
+	if err := helm.SetPriority(values, args.Priority,
+		"global.priorityClassName",
+		"chunksCache.priorityClassName",
+		"resultsCache.priorityClassName",
+		"minio.priorityClassName",
+		"rollout_operator.priorityClassName",
+	); err != nil {
+		return nil, fmt.Errorf("%s: %w", typeToken, err)
+	}
+	deps = append(deps, args.Priority.Ready...)
 
 	version := defaultVersion
 	if args.Config.Version != "" {

@@ -10,6 +10,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/util/profile"
 	"github.com/milagre/zote/pulumi/util/tokens"
 )
@@ -43,6 +44,7 @@ type Args struct {
 	Version   string
 	Profile   profile.Profile
 	Setup     Setup
+	Priority  infra.PodPriority
 }
 
 type Container struct {
@@ -152,7 +154,7 @@ func New(ctx *pulumi.Context, parentName string, args *Args, opts ...pulumi.Reso
 	sts, client, headless, err := registerWorkload(
 		ctx, parentName, comp,
 		args.Namespace, args.Name, releaseName, args.Version,
-		args.Profile, cfgCM, cfgSecret, sa,
+		args.Profile, args.Priority, cfgCM, cfgSecret, sa,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", typeToken, err)

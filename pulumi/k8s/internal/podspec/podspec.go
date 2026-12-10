@@ -12,6 +12,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/util/nodepool"
 	"github.com/milagre/zote/pulumi/util/profile"
 )
 
@@ -119,7 +120,8 @@ func Build(a Args) (*corev1.PodSpecArgs, error) {
 	container.VolumeMounts = mounts
 
 	spec := &corev1.PodSpecArgs{
-		Containers: corev1.ContainerArray{container},
+		Containers:  corev1.ContainerArray{container},
+		Tolerations: corev1.TolerationArray{nodepool.EphemeralToleration()},
 	}
 	if len(volumes) > 0 {
 		spec.Volumes = volumes

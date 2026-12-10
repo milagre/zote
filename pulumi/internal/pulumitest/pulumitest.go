@@ -80,3 +80,19 @@ func (m *mocks) NewResource(args pulumi.MockResourceArgs) (string, resource.Prop
 func (m *mocks) Call(pulumi.MockCallArgs) (resource.PropertyMap, error) {
 	return resource.PropertyMap{}, nil
 }
+
+// Tolerates reports whether a toleration, as Lookup sees it, lets a pod onto
+// nodes carrying the taint key=value:effect.
+func Tolerates(toleration any, key, value, effect string) bool {
+	if Lookup(toleration, "key") != key {
+		return false
+	}
+	if e := Lookup(toleration, "effect"); e != nil && e != "" && e != effect {
+		return false
+	}
+	if Lookup(toleration, "operator") == "Exists" {
+		return true
+	}
+
+	return Lookup(toleration, "value") == value
+}

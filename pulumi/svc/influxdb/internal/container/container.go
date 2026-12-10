@@ -6,6 +6,8 @@
 //
 // Admin RandomPasswords skip Env.RotateSecrets in keepers and use IgnoreChanges("*"):
 // replacing them from stack config alone would not realign Influx's persisted admin state.
+//
+// The chart takes no priority class, so the instance runs at the cluster default.
 package container
 
 import (

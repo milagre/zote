@@ -42,13 +42,38 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		return nil, fmt.Errorf("metrics_server: config: %w", err)
 	}
 
+	chartArgs, err := newChartArgs(args)
+	if err != nil {
+		return nil, fmt.Errorf("metrics_server: %w", err)
+	}
+
 	comp := &MetricsServer{}
-	if err := helm.RegisterChart(ctx, name, spec, &helm.ChartArgs{
-		Namespace: args.Namespace,
-		Version:   helm.OptionalChartVersion(args.Config.Version),
-	}, &comp.ChartComponent, opts...); err != nil {
-		return nil, err
+	if err := helm.RegisterChart(ctx, name, spec, chartArgs, &comp.ChartComponent, opts...); err != nil {
+		return nil, fmt.Errorf("metrics_server: %w", err)
 	}
 
 	return comp, nil
+}
+
+// newChartArgs leaves the chart's own system-cluster-critical class in place
+// unless Config.Priority replaces it, rather than taking the infra purpose's:
+// CPU and memory autoscaling stop without metrics-server.
+func newChartArgs(args *Args) (*helm.ChartArgs, error) {
+	chartArgs := &helm.ChartArgs{
+		Namespace: args.Namespace,
+		Version:   helm.OptionalChartVersion(args.Config.Version),
+	}
+	if args.Config.Priority == "" {
+		return chartArgs, nil
+	}
+
+	prio, err := args.Cluster.PodPriority(infra.PurposeInfra, args.Config.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("priority: %w", err)
+	}
+	if err := chartArgs.Priority(prio, "priorityClassName"); err != nil {
+		return nil, fmt.Errorf("priority: %w", err)
+	}
+
+	return chartArgs, nil
 }

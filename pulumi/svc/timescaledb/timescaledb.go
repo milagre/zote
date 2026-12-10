@@ -10,6 +10,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/milagre/zote/pulumi/env"
+	"github.com/milagre/zote/pulumi/infra"
 	"github.com/milagre/zote/pulumi/svc/timescaledb/internal/container"
 	"github.com/milagre/zote/pulumi/util/stringdata"
 	"github.com/milagre/zote/pulumi/util/tokens"
@@ -32,6 +33,8 @@ type Args struct {
 	User      string
 	Database  string
 	Container *ContainerArgs
+
+	Cluster *infra.Cluster
 }
 
 type K8s struct {
@@ -155,7 +158,12 @@ func selectBackend(ctx *pulumi.Context, name string, args *Args, parent pulumi.R
 	cArgs.Name = args.Name
 	cArgs.User = user
 	cArgs.Database = database
-	c, err := container.New(ctx, name, &cArgs, pulumi.Parent(parent))
+	prio, err := args.Cluster.PodPriority(infra.PurposeData, cArgs.Priority)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", typeToken, err)
+	}
+
+	c, err := container.New(ctx, name, &cArgs, prio, pulumi.Parent(parent))
 	if err != nil {
 		return nil, fmt.Errorf("%s: container backend: %w", typeToken, err)
 	}
