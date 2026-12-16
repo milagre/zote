@@ -67,6 +67,10 @@ type Args struct {
 
 	Metrics bool
 
+	// TerminationGracePeriodSeconds bounds how long a pod has between SIGTERM and SIGKILL. Zero
+	// leaves the Kubernetes default.
+	TerminationGracePeriodSeconds int
+
 	// ProcessType hints which application-level process runtime this workload
 	// uses (for example a zamqp consumer or zapi HTTP server).
 	ProcessType ProcessType
@@ -144,6 +148,8 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 			Autoscale: args.Autoscale,
 			Priority:  args.Priority,
 			Cluster:   args.Cluster,
+
+			TerminationGracePeriodSeconds: args.TerminationGracePeriodSeconds,
 		}, pulumi.Parent(comp)); err != nil {
 			return nil, fmt.Errorf("%s: %w", typeToken, err)
 		}
@@ -164,6 +170,8 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 			Autoscale: args.Autoscale,
 			Priority:  args.Priority,
 			Cluster:   args.Cluster,
+
+			TerminationGracePeriodSeconds: args.TerminationGracePeriodSeconds,
 		}, pulumi.Parent(comp)); err != nil {
 			return nil, fmt.Errorf("%s: %w", typeToken, err)
 		}

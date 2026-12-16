@@ -40,6 +40,10 @@ type Args struct {
 	// Metrics=true enables scraping of the container's /metrics endpoint.
 	Metrics bool
 
+	// TerminationGracePeriodSeconds bounds how long a pod has between SIGTERM and SIGKILL. Zero
+	// leaves the Kubernetes default.
+	TerminationGracePeriodSeconds int
+
 	// Autoscale, when set, emits a KEDA ScaledObject for this Deployment.
 	// Requires Cluster.HasKeda. When present, Pulumi stops managing
 	// spec.replicas so it does not fight the autoscaler.
@@ -112,6 +116,10 @@ func Register(
 	})
 	if err != nil {
 		return nil, fmt.Errorf("body: %w", err)
+	}
+
+	if args.TerminationGracePeriodSeconds != 0 {
+		spec.TerminationGracePeriodSeconds = pulumi.Int(args.TerminationGracePeriodSeconds)
 	}
 
 	childOpts := append([]pulumi.ResourceOption{pulumi.Parent(parent)}, opts...)

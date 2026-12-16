@@ -86,6 +86,30 @@ func TestRegister_priorityClass(t *testing.T) {
 	}
 }
 
+func TestRegister_terminationGracePeriod(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		seconds int
+		want    any
+	}{
+		{"it is given its own grace period", 600, float64(600)},
+		{"unset leaves the cluster default", 0, nil},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			pod := registerPod(t, func(a *Args) { a.TerminationGracePeriodSeconds = tc.seconds })
+			if got := pulumitest.Lookup(pod, "terminationGracePeriodSeconds"); got != tc.want {
+				t.Errorf("terminationGracePeriodSeconds = %v (%T), want %v", got, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRegister_podsPreferSeparateNodes(t *testing.T) {
 	t.Parallel()
 

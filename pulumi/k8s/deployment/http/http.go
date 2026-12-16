@@ -57,6 +57,10 @@ type Args struct {
 	Metrics  bool
 	Internal Internal
 
+	// TerminationGracePeriodSeconds bounds how long a pod has between SIGTERM and SIGKILL. Zero
+	// leaves the Kubernetes default.
+	TerminationGracePeriodSeconds int
+
 	// Autoscale, when set, emits a KEDA ScaledObject. HTTP workloads never
 	// scale to zero: body enforces Profile.Num.Min >= 1.
 	Autoscale *scaledobject.Spec
@@ -130,6 +134,8 @@ func New(ctx *pulumi.Context, name string, args *Args, opts ...pulumi.ResourceOp
 		Purpose:   purpose,
 		Priority:  args.Priority,
 		Cluster:   args.Cluster,
+
+		TerminationGracePeriodSeconds: args.TerminationGracePeriodSeconds,
 	}, comp); err != nil {
 		return nil, fmt.Errorf("%s: %w", typeToken, err)
 	}
